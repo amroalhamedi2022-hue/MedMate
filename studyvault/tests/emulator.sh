@@ -3,9 +3,13 @@ set -euo pipefail
 mkdir -p evidence
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r fixture/build/outputs/apk/debug/fixture-debug.apk
+# Launch first to clear Android's stopped-package state; direct settings writes alone
+# are not enough on all Android builds.
+adb shell am start -W -n com.studyvault.offline/.MainActivity
 adb shell settings put secure enabled_accessibility_services com.studyvault.offline/com.studyvault.offline.CaptureService
 adb shell settings put secure accessibility_enabled 1
-adb shell am start -n com.studyvault.fixture/.FixtureActivity
+adb shell am start -W -n com.studyvault.fixture/.FixtureActivity
+trap 'adb logcat -d -t 4000 > evidence/logcat.txt || true; adb shell dumpsys accessibility > evidence/accessibility.txt || true; adb shell dumpsys window > evidence/windows.txt || true; adb exec-out screencap -p > evidence/final.png || true; adb shell dumpsys meminfo com.studyvault.offline > evidence/memory.txt || true' EXIT
 for i in $(seq 1 25); do
  if adb shell run-as com.studyvault.fixture ls files/reference.png 2>/dev/null | grep -q reference; then break; fi
  sleep 1
@@ -13,10 +17,16 @@ done
 adb exec-out run-as com.studyvault.fixture cat files/reference.png > evidence/reference.png
 adb shell uiautomator dump /sdcard/window.xml >/dev/null || true
 adb pull /sdcard/window.xml evidence/window.xml || true
-adb exec-out screencap -p > evidence/before.png
-# The movable bubble uses 52dp diameter, x = width-60dp, y=200dp (plus status bar inset on some builds).
-# Find its actual green circular pixels rather than guessing coordinates.
-read -r X Y < <(python3 tests/check_capture.py bubble evidence/before.png)
+# Wait for actual service attachment and overlay, not a fixed sleep.
+for i in $(seq 1 30); do
+ adb exec-out screencap -p > evidence/before.png
+ if coords=$(python3 tests/check_capture.py bubble evidence/before.png 2>/dev/null); then break; fi
+ sleep 1
+done
+adb shell dumpsys accessibility > evidence/accessibility-before.txt
+adb logcat -d -s StudyVault:I AndroidRuntime:E > evidence/service-before.txt
+test -n "$coords" || { echo "Floating button not found after 30s"; cat evidence/service-before.txt; grep -i 'studyvault' evidence/accessibility-before.txt || true; exit 1; }
+read -r X Y <<< "$coords"
 adb shell input tap "$X" "$Y"
 for i in $(seq 1 90); do
  dir=$(adb shell run-as com.studyvault.offline ls files/captures 2>/dev/null | tr -d '\r' | tail -n 1 || true)

@@ -17,20 +17,22 @@ public final class CaptureService extends AccessibilityService{
  private volatile Session active;private volatile boolean destroyed;
  private SharedPreferences prefs;
  private final Runnable refreshTask=this::refresh;
+ private final Runnable heartbeat=new Runnable(){public void run(){if(destroyed)return;refresh();main.postDelayed(this,1500);}};
  private static class Session{
   final String pkg; final int windowId,rotation; final Rect area;final File dir;final int delay;
   volatile boolean closed;Bitmap prev;int count,unchanged,retries;
   Session(String p,int id,int rot,Rect a,File d,int wait){pkg=p;windowId=id;rotation=rot;area=a;dir=d;delay=wait;}
  }
  private int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
- @Override protected void onServiceConnected(){wm=getSystemService(WindowManager.class);prefs=getSharedPreferences("settings",0);prefs.registerOnSharedPreferenceChangeListener(listener);refresh();}
+ @Override protected void onServiceConnected(){wm=getSystemService(WindowManager.class);prefs=getSharedPreferences("settings",0);prefs.registerOnSharedPreferenceChangeListener(listener);android.util.Log.i("StudyVault","Accessibility connected");main.removeCallbacks(heartbeat);main.post(heartbeat);}
  private final SharedPreferences.OnSharedPreferenceChangeListener listener=(p,k)->main.post(this::refresh);
- @Override public void onAccessibilityEvent(AccessibilityEvent e){main.removeCallbacks(refreshTask);main.postDelayed(refreshTask,120);}
+ @Override public void onAccessibilityEvent(AccessibilityEvent e){if(!main.hasCallbacks(refreshTask))main.postDelayed(refreshTask,120);}
  private boolean allowed(String pkg){return pkg!=null&&!pkg.equals(getPackageName())&&!pkg.equals("android")&&!pkg.equals("com.android.systemui")&&!pkg.equals("com.android.settings")&&!pkg.contains("permissioncontroller")&&!pkg.contains("launcher");}
  private String pkg(AccessibilityNodeInfo root){return root==null||root.getPackageName()==null?null:root.getPackageName().toString();}
  private boolean target(Session s){AccessibilityNodeInfo n=getRootInActiveWindow();try{return n!=null&&s.pkg.equals(pkg(n))&&n.getWindowId()==s.windowId&&rotation()==s.rotation;}finally{if(n!=null)n.recycle();}}
  private int rotation(){return wm.getDefaultDisplay().getRotation();}
  private void refresh(){if(destroyed||wm==null)return;AccessibilityNodeInfo n=getRootInActiveWindow();String p;try{p=pkg(n);}finally{if(n!=null)n.recycle();}
+  if(p==null)return;
   if(active!=null&&!target(active))finish(active,"Interrupted: app/window or orientation changed. Review saved portion.");
   if(prefs.getBoolean("enabled",true)&&allowed(p)){if(bubble==null)show();}else{if(active!=null)finish(active,"Capture disabled. Saved portion retained.");hide();}
  }
@@ -45,7 +47,7 @@ public final class CaptureService extends AccessibilityService{
    case MotionEvent.ACTION_UP:if(!moved)v.performClick();else prefs.edit().putInt("bubbleX",lp.x).putInt("bubbleY",lp.y).apply();return true;
    case MotionEvent.ACTION_CANCEL:return true;default:return true;}}});
   bubble.setOnClickListener(v->{if(active!=null)finish(active,"Stopped by user. Review saved portion.");else start();});
-  try{wm.addView(bubble,lp);}catch(RuntimeException e){bubble=null;}
+  try{wm.addView(bubble,lp);android.util.Log.i("StudyVault","Floating button attached");}catch(RuntimeException e){android.util.Log.e("StudyVault","Cannot attach overlay",e);bubble=null;}
  }
  private void hide(){if(bubble!=null){try{wm.removeView(bubble);}catch(Exception ignored){}bubble=null;}}
  // Inspect geometry only. Never read or store accessibility text. Bound the traversal.
