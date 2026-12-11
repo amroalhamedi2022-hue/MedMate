@@ -11,5 +11,11 @@ public class OverlapTest{
  eq(-1,Overlap.find(frame(c,0),frame(c,600),W,H),"insufficient overlap");
  int[] b=new int[W*H];Arrays.fill(b,0xffffff);int[] b2=b.clone();b2[200]=0;eq(-1,Overlap.find(b,b2,W,H),"ambiguous blank");
  int[] changed=frame(c,237);for(int y=20;y<100;y++)Arrays.fill(changed,y*W,(y+1)*W,0x112233);eq(-1,Overlap.find(frame(c,0),changed,W,H),"changed overlap");
- System.out.println("11 cases passed");}
+ int[] dark=new int[W*2000];Arrays.fill(dark,0x202020);Random rng=new Random(19);
+ for(int y=0;y<2000;y++)if(y%73<7)for(int x=8;x<42;x++)if(rng.nextBoolean())dark[y*W+x]=0x353535;
+ for(int s:new int[]{17,127,311,450})eq(s,Overlap.find(frame(dark,0),frame(dark,s),W,H),"sparse dark "+s);
+ int[] repeated=new int[W*2000];Arrays.fill(repeated,0xffffff);
+ for(int y=0;y<2000;y++)if(y%70<7)for(int x=8;x<32;x++)if((x+y%70)%3==0)repeated[y*W+x]=0x202020;
+ eq(-1,Overlap.find(frame(repeated,0),frame(repeated,33),W,H),"repeated ambiguous alignment");
+ System.out.println("16 cases passed");}
 }

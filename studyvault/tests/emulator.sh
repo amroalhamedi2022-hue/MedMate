@@ -8,7 +8,9 @@ adb install -r fixture/build/outputs/apk/debug/fixture-debug.apk
 adb shell am start -W -n com.studyvault.offline/.MainActivity
 adb shell settings put secure enabled_accessibility_services com.studyvault.offline/com.studyvault.offline.CaptureService
 adb shell settings put secure accessibility_enabled 1
-adb shell am start -W -n com.studyvault.fixture/.FixtureActivity
+adb shell am force-stop com.studyvault.fixture
+adb shell run-as com.studyvault.fixture rm -f files/reference.png || true
+adb shell am start -W -n com.studyvault.fixture/.FixtureActivity --ez chat "${CHAT_FIXTURE:-false}"
 trap 'adb logcat -d -t 4000 > evidence/logcat.txt || true; adb shell dumpsys accessibility > evidence/accessibility.txt || true; adb shell dumpsys window > evidence/windows.txt || true; adb exec-out screencap -p > evidence/final.png || true; adb shell dumpsys meminfo com.studyvault.offline > evidence/memory.txt || true' EXIT
 for i in $(seq 1 25); do
  if adb shell run-as com.studyvault.fixture ls files/reference.png 2>/dev/null | grep -q reference; then break; fi

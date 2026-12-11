@@ -14,3 +14,6 @@ References: Android AccessibilityService API, garregusev/android-scroll-capture,
 
 ## 0.3.0 recovery and UI redesign
 One-screen archives are explicitly partial. Uncertain overlap gets a delayed recapture and a shorter reverse gesture before switching to manual continuation in the same archive; no guessed seams. Tap + after manually scrolling; hold to finish. Hold idle bubble to select top/bottom boundaries, or enable selection before every capture. Dark/light adaptive library with thumbnails, permission status, partial labels, and long-press actions. This change requires fresh emulator and actual ChatGPT testing; no guarantee of universal scroll behavior.
+
+### Additional acceptance coverage
+Exact-row matching handles sparse low-contrast text without OCR, and rejects ambiguous repetitions. The emulator now runs both the original pixel pattern and a separate dark conversation-like fixture with text, images, whitespace and fixed app bars. This is a simulated conversation, not the official ChatGPT app. Both must reconstruct exactly before release consideration.

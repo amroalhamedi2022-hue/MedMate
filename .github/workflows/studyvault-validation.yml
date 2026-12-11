@@ -66,10 +66,13 @@ jobs:
           profile: pixel_2
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: cd studyvault && bash tests/emulator.sh
+          script: cd studyvault && bash tests/emulator.sh && mv evidence evidence-pattern && CHAT_FIXTURE=true bash tests/emulator.sh && mv evidence evidence-chat
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: StudyVault-emulator-evidence
-          path: studyvault/evidence/
+          path: |
+            studyvault/evidence/
+            studyvault/evidence-pattern/
+            studyvault/evidence-chat/
           if-no-files-found: warn
