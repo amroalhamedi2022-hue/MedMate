@@ -12,11 +12,12 @@ adb shell am force-stop com.studyvault.fixture
 adb shell run-as com.studyvault.fixture rm -f files/reference.png || true
 adb shell am start -W -n com.studyvault.fixture/.FixtureActivity --ez chat "${CHAT_FIXTURE:-false}"
 trap 'adb logcat -d -t 4000 > evidence/logcat.txt || true; adb shell dumpsys accessibility > evidence/accessibility.txt || true; adb shell dumpsys window > evidence/windows.txt || true; adb exec-out screencap -p > evidence/final.png || true; adb shell dumpsys meminfo com.studyvault.offline > evidence/memory.txt || true' EXIT
-for i in $(seq 1 25); do
+for i in $(seq 1 60); do
  if adb shell run-as com.studyvault.fixture ls files/reference.png 2>/dev/null | grep -q reference; then break; fi
  sleep 1
 done
 adb exec-out run-as com.studyvault.fixture cat files/reference.png > evidence/reference.png
+python3 -c 'from PIL import Image; im=Image.open("evidence/reference.png"); im.load(); print("PASS complete reference",im.size)'
 adb shell uiautomator dump /sdcard/window.xml >/dev/null || true
 adb pull /sdcard/window.xml evidence/window.xml || true
 # Wait for actual service attachment and overlay, not a fixed sleep.
