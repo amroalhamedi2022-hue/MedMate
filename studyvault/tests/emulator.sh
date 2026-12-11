@@ -27,6 +27,10 @@ adb shell dumpsys accessibility > evidence/accessibility-before.txt
 adb logcat -d -s StudyVault:I AndroidRuntime:E > evidence/service-before.txt
 test -n "$coords" || { echo "Floating button not found after 30s"; cat evidence/service-before.txt; grep -i 'studyvault' evidence/accessibility-before.txt || true; exit 1; }
 read -r X Y <<< "$coords"
+# Independently confirm fixture is rendered and scrollable before testing the product.
+adb shell uiautomator dump /sdcard/window.xml >/dev/null
+adb pull /sdcard/window.xml evidence/window.xml
+python3 tests/check_capture.py preflight evidence/before.png evidence/reference.png evidence/window.xml
 adb shell input tap "$X" "$Y"
 for i in $(seq 1 90); do
  dir=$(adb shell run-as com.studyvault.offline ls files/captures 2>/dev/null | tr -d '\r' | tail -n 1 || true)

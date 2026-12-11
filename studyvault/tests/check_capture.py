@@ -19,3 +19,19 @@ elif sys.argv[1]=='compare':
  assert y==ref.height,(y,ref.height)
  assert (directory/'status.txt').read_text().startswith('No further movement detected')
  print(f'PASS exact reconstruction: {len(parts)} strips, {ref.width} x {y} pixels')
+
+elif sys.argv[1]=='preflight':
+ import xml.etree.ElementTree as ET,re
+ screen=Image.open(sys.argv[2]).convert('RGB')
+ ref=Image.open(sys.argv[3]).convert('RGB')
+ nodes=ET.parse(sys.argv[4]).getroot().iter('node')
+ scroll=next((n for n in nodes if n.attrib.get('class')=='android.widget.ScrollView' and n.attrib.get('scrollable')=='true'),None)
+ assert scroll is not None, 'Fixture must be genuinely scrollable'
+ x0,y0,x1,y1=map(int,re.findall(r'\d+',scroll.attrib['bounds']))
+ assert x1-x0==ref.width and y1-y0>100
+ # Exclude the overlay and screen edges; check actual fixture pixels.
+ x=x0+ref.width//4
+ patch=screen.crop((x,y0+50,x+64,y0+114))
+ expected=ref.crop((x-x0,50,x-x0+64,114))
+ assert patch.tobytes()==expected.tobytes(),'Reference image is not drawn correctly in test fixture'
+ print('PASS fixture preflight: content actually displayed and scrollable')

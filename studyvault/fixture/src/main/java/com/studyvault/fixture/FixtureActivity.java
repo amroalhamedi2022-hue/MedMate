@@ -18,7 +18,10 @@ public class FixtureActivity extends Activity{
    Bitmap bitmap=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
    int[] row=new int[w];for(int y=0;y<h;y++){int seed=y*1103515245+12345;for(int x=0;x<w;x++){int k=(x/19)*0x9e3779b9+seed;int v=(k^(k>>>16))&255;row[x]=0xff000000|(v<<16)|((v^255)<<8)|((y+x/8)&255);}bitmap.setPixels(row,0,w,0,y,w,1);}
    try(FileOutputStream out=openFileOutput("reference.png",MODE_PRIVATE)){bitmap.compress(Bitmap.CompressFormat.PNG,100,out);}catch(IOException e){throw new RuntimeException(e);}
-   View content=new View(this){@Override protected void onDraw(Canvas c){c.drawBitmap(bitmap,0,0,null);}};
+   View content=new View(this){
+    @Override protected void onMeasure(int widthSpec,int heightSpec){setMeasuredDimension(w,h);}
+    @Override protected void onDraw(Canvas c){c.drawBitmap(bitmap,0,0,null);}
+   };content.setContentDescription("Long image reference");
    scroll.addView(content,new ScrollView.LayoutParams(w,h));scroll.scrollTo(0,0);
   });
  }
