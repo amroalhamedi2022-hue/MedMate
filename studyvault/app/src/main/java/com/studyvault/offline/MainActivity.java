@@ -38,9 +38,26 @@ public final class MainActivity extends Activity{
   current=d;base(name(d));layout.addView(text(Archive.read(d,"status","Incomplete / review saved content"),13));LinearLayout bar=new LinearLayout(this);
   bar.addView(button("Back",this::home),new LinearLayout.LayoutParams(0,-2,1));bar.addView(button("PDF",()->export(d,PDF)),new LinearLayout.LayoutParams(0,-2,1));bar.addView(button("Images",()->export(d,ZIP)),new LinearLayout.LayoutParams(0,-2,1));bar.addView(button("More",()->new AlertDialog.Builder(this).setItems(new String[]{"Rename","Delete"},(a,i)->{if(i==0){EditText e=new EditText(this);e.setText(name(d));new AlertDialog.Builder(this).setTitle("Name").setView(e).setNegativeButton("Cancel",null).setPositiveButton("Save",(x,y)->{Archive.write(d,"name",e.getText().toString().trim());reader(d);}).show();}else new AlertDialog.Builder(this).setMessage("Delete saved capture?").setNegativeButton("Cancel",null).setPositiveButton("Delete",(x,y)->{File[] fs=d.listFiles();if(fs!=null)for(File f:fs)f.delete();d.delete();home();}).show();}).show()),new LinearLayout.LayoutParams(0,-2,1));layout.addView(bar);
   File[] fs=Archive.pages(d);ListView list=new ListView(this);list.setDivider(null);list.setDividerHeight(0);list.setPadding(0,0,0,0);list.setAdapter(new BaseAdapter(){
-   public int getCount(){return fs.length;}public Object getItem(int i){return fs[i];}public long getItemId(int i){return i;}public boolean isEnabled(int i){return false;}
+   public int getCount(){return fs.length;}public Object getItem(int i){return fs[i];}public long getItemId(int i){return i;}public boolean isEnabled(int i){return true;}
    public View getView(int i,View old,ViewGroup parent){ImageView v=old instanceof ImageView?(ImageView)old:new ImageView(MainActivity.this);v.setImageDrawable(null);v.setAdjustViewBounds(true);v.setScaleType(ImageView.ScaleType.FIT_CENTER);v.setLayoutParams(new AbsListView.LayoutParams(-1,-2));v.setImageBitmap(BitmapFactory.decodeFile(fs[i].getPath()));return v;}
-  });layout.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+  });list.setOnItemClickListener((a,v,i,id)->zoom(fs[i]));layout.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+ }
+ private void zoom(File f){
+  final Bitmap bitmap=BitmapFactory.decodeFile(f.getPath());if(bitmap==null){message("Image unavailable");return;}
+  final Dialog dialog=new Dialog(this,android.R.style.Theme_Material_Light_NoActionBar_Fullscreen);
+  class ZoomView extends View{
+   final Paint paint=new Paint(Paint.FILTER_BITMAP_FLAG);final ScaleGestureDetector scale;float z=1,dx,dy,lastX,lastY;boolean multi;
+   ZoomView(){super(MainActivity.this);setContentDescription("Pinch to zoom saved image");scale=new ScaleGestureDetector(MainActivity.this,new ScaleGestureDetector.SimpleOnScaleGestureListener(){
+    @Override public boolean onScale(ScaleGestureDetector d){float old=z;z=Math.max(1,Math.min(5,z*d.getScaleFactor()));float ratio=z/old;dx=d.getFocusX()-(d.getFocusX()-dx)*ratio;dy=d.getFocusY()-(d.getFocusY()-dy)*ratio;clamp();invalidate();return true;}
+   });}
+   float fit(){return Math.min((float)getWidth()/bitmap.getWidth(),(float)getHeight()/bitmap.getHeight());}
+   void clamp(){float w=bitmap.getWidth()*fit()*z,h=bitmap.getHeight()*fit()*z;dx=w<getWidth()?(getWidth()-w)/2:Math.max(getWidth()-w,Math.min(0,dx));dy=h<getHeight()?(getHeight()-h)/2:Math.max(getHeight()-h,Math.min(0,dy));}
+   @Override protected void onSizeChanged(int w,int h,int ow,int oh){clamp();}
+   @Override protected void onDraw(Canvas c){super.onDraw(c);c.drawColor(0xff202020);c.save();c.translate(dx,dy);c.scale(fit()*z,fit()*z);c.drawBitmap(bitmap,0,0,paint);c.restore();}
+   @Override public boolean onTouchEvent(android.view.MotionEvent e){scale.onTouchEvent(e);switch(e.getActionMasked()){case MotionEvent.ACTION_DOWN:multi=false;lastX=e.getX();lastY=e.getY();return true;case MotionEvent.ACTION_POINTER_DOWN:multi=true;return true;case MotionEvent.ACTION_MOVE:if(!multi&&!scale.isInProgress()){dx+=e.getX()-lastX;dy+=e.getY()-lastY;clamp();invalidate();}lastX=e.getX();lastY=e.getY();return true;case MotionEvent.ACTION_UP:performClick();return true;default:return true;}}
+   @Override public boolean performClick(){super.performClick();return true;}
+  }
+  LinearLayout wrapper=new LinearLayout(this);wrapper.setOrientation(LinearLayout.VERTICAL);wrapper.setBackgroundColor(0xff202020);wrapper.addView(button("Close",dialog::dismiss));wrapper.addView(new ZoomView(),new LinearLayout.LayoutParams(-1,0,1));dialog.setContentView(wrapper);dialog.setOnDismissListener(d->bitmap.recycle());dialog.show();
  }
  private void settings(){
   base("Capture settings");android.content.SharedPreferences p=getSharedPreferences("settings",0);Switch auto=new Switch(this);auto.setText("Find scroll area automatically");auto.setChecked(p.getBoolean("autoCrop",true));layout.addView(auto);

@@ -14,7 +14,7 @@ public final class CaptureService extends AccessibilityService{
  private final Handler main=new Handler(Looper.getMainLooper());
  private final ExecutorService worker=Executors.newSingleThreadExecutor();
  private WindowManager wm; private TextView bubble;private WindowManager.LayoutParams lp;
- private volatile Session active;private boolean destroyed;
+ private volatile Session active;private volatile boolean destroyed;
  private SharedPreferences prefs;
  private final Runnable refreshTask=this::refresh;
  private static class Session{
@@ -70,7 +70,7 @@ public final class CaptureService extends AccessibilityService{
    String p=pkg(n);if(!allowed(p))return;
    Rect crop=area(n);if(crop.width()<dp(120)||crop.height()<dp(160)){toast("Capture area too small. Adjust margins.");return;}
    File d=new File(Archive.root(this),"Capture-"+System.currentTimeMillis());if(!d.mkdir()){toast("Cannot create archive");return;}
-   Session s=new Session(p,n.getWindowId(),rotation(),crop,d,prefs.getInt("delay",1400));active=s;Archive.write(d,"status","In progress / incomplete");Archive.write(d,"source",p);
+   Session s=new Session(p,n.getWindowId(),rotation(),crop,d,prefs.getInt("delay",1400));active=s;Archive.write(d,"status","In progress / incomplete");Archive.write(d,"source",p);Archive.write(d,"area",crop.flattenToString());
    if(bubble!=null){bubble.setText("■");bubble.setContentDescription("Stop and save");}main.postDelayed(()->capture(s),350);
   }finally{n.recycle();}
  }
@@ -83,7 +83,7 @@ public final class CaptureService extends AccessibilityService{
    try{takeScreenshot(Display.DEFAULT_DISPLAY,worker,new TakeScreenshotCallback(){
     @Override public void onSuccess(ScreenshotResult r){
      android.hardware.HardwareBuffer buf=r.getHardwareBuffer();Bitmap hw=null,frame=null,crop=null;
-     try{if(!valid(s))return;hw=Bitmap.wrapHardwareBuffer(buf,r.getColorSpace());if(hw==null)throw new IOException("Screenshot unavailable");
+     try{if(!valid(s))return;if(!target(s)){main.post(()->finish(s,"Window changed while capturing. Saved portion retained."));return;}hw=Bitmap.wrapHardwareBuffer(buf,r.getColorSpace());if(hw==null)throw new IOException("Screenshot unavailable");
       frame=hw.copy(Bitmap.Config.ARGB_8888,false);if(frame==null)throw new IOException("No bitmap");
       Rect a=s.area;if(a.left<0||a.top<0||a.right>frame.getWidth()||a.bottom>frame.getHeight())throw new IOException("Screen geometry changed");
       crop=Bitmap.createBitmap(frame,a.left,a.top,a.width(),a.height());process(s,crop);
