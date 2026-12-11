@@ -25,6 +25,10 @@ jobs:
           log-accepted-android-sdk-licenses: 'false'
       - run: gradle --no-daemon :app:assembleDebug :app:assembleRelease :app:lintDebug
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: StudyVault-validation-builds
-          path: studyvault/app/build/outputs/apk/**/*.apk
+          path: |
+            studyvault/app/build/outputs/apk/**/*.apk
+            studyvault/app/build/reports/lint-results-debug.*
+          if-no-files-found: warn

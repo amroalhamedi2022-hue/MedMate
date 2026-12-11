@@ -2,7 +2,6 @@ package com.studyvault.offline;
 import android.app.*;
 import android.content.*;
 import android.graphics.*;
-import android.graphics.pdf.PdfDocument;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -21,7 +20,7 @@ public final class MainActivity extends Activity{
  @Override public void onCreate(Bundle b){super.onCreate(b);if(b!=null&&b.getString("pending")!=null)pending=new File(b.getString("pending"));home();}
  @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);if(pending!=null)b.putString("pending",pending.getPath());}
  @Override protected void onResume(){super.onResume();if(current==null)home();}
- private void base(String title){layout=new LinearLayout(this);layout.setOrientation(1);layout.setPadding(dp(16),dp(8),dp(16),dp(8));layout.setBackgroundColor(0xfff5f7f6);layout.setOnApplyWindowInsetsListener((v,in)->{android.graphics.Insets i=in.getInsets(WindowInsets.Type.systemBars());v.setPadding(dp(16)+i.left,dp(8)+i.top,dp(16)+i.right,dp(8)+i.bottom);return in;});setContentView(layout);TextView t=text(title,25);t.setTypeface(null,Typeface.BOLD);layout.addView(t);}
+ private void base(String title){layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);layout.setPadding(dp(16),dp(8),dp(16),dp(8));layout.setBackgroundColor(0xfff5f7f6);layout.setOnApplyWindowInsetsListener((v,in)->{android.graphics.Insets i=in.getInsets(WindowInsets.Type.systemBars());v.setPadding(dp(16)+i.left,dp(8)+i.top,dp(16)+i.right,dp(8)+i.bottom);return in;});setContentView(layout);TextView t=text(title,25);t.setTypeface(null,Typeface.BOLD);layout.addView(t);}
  private TextView text(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextColor(0xff18322f);t.setTextSize(size);t.setPadding(0,dp(6),0,dp(6));return t;}
  private Button button(String s,Runnable r){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setOnClickListener(v->r.run());return b;}
  private void home(){
@@ -31,7 +30,7 @@ public final class MainActivity extends Activity{
   layout.addView(text("Open any supported app, go to the start, check that images are loaded, then tap ↓. Tap ■ to stop.",14));
   layout.addView(button("Capture settings",this::settings));
   File[] dirs=Archive.root(this).listFiles(File::isDirectory);if(dirs==null||dirs.length==0){layout.addView(text("No saved captures",16));return;}
-  Arrays.sort(dirs,Comparator.comparing(File::getName).reversed());ScrollView scroll=new ScrollView(this);LinearLayout list=new LinearLayout(this);list.setOrientation(1);scroll.addView(list);layout.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+  Arrays.sort(dirs,Comparator.comparing(File::getName).reversed());ScrollView scroll=new ScrollView(this);LinearLayout list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);scroll.addView(list);layout.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
   for(File f:dirs){int n=Archive.pages(f).length;list.addView(button(name(f)+"\n"+n+" saved parts",()->reader(f)));}
  }
  private String name(File f){String custom=Archive.read(f,"name","");if(!custom.isEmpty())return custom;try{return "Capture · "+DateFormat.getDateTimeInstance(DateFormat.MEDIUM,DateFormat.SHORT).format(new Date(Long.parseLong(f.getName().substring(8))));}catch(Exception e){return f.getName();}}
@@ -52,7 +51,15 @@ public final class MainActivity extends Activity{
  private EditText number(String s,int value){layout.addView(text(s,14));EditText e=new EditText(this);e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);e.setText(""+value);layout.addView(e);return e;}
  private void export(File d,int type){if(Archive.pages(d).length==0){message("Nothing to export");return;}pending=d;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type==PDF?"application/pdf":"application/zip");i.putExtra(Intent.EXTRA_TITLE,"StudyVault-"+d.getName()+(type==PDF?".pdf":".zip"));startActivityForResult(i,type);}
  @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if((req!=PDF&&req!=ZIP)||result!=RESULT_OK||data==null||pending==null)return;File d=pending;pending=null;Uri uri=data.getData();if(uri==null)return;io.execute(()->{try(OutputStream out=getContentResolver().openOutputStream(uri,"w")){if(out==null)throw new IOException("Cannot open destination");if(req==PDF)pdf(d,out);else zip(d,out);runOnUiThread(()->message("Export saved"));}catch(Exception|OutOfMemoryError e){runOnUiThread(()->message("Export failed: "+e.getMessage()));}});}
- private static void pdf(File d,OutputStream out)throws IOException{PdfDocument doc=new PdfDocument();try{int n=1;for(File f:Archive.pages(d)){Bitmap b=BitmapFactory.decodeFile(f.getPath());if(b==null)throw new IOException("Unreadable image");try{int w=540,h=Math.max(1,Math.round((float)b.getHeight()*w/b.getWidth()));PdfDocument.Page page=doc.startPage(new PdfDocument.PageInfo.Builder(w,h,n++).create());page.getCanvas().drawBitmap(b,null,new Rect(0,0,w,h),new Paint(Paint.FILTER_BITMAP_FLAG));doc.finishPage(page);}finally{b.recycle();}}doc.writeTo(out);}finally{doc.close();}}
+ private static void pdf(File d,OutputStream out)throws IOException{
+  File[] files=Archive.pages(d);
+  try(StreamingPdf doc=new StreamingPdf(out,files.length)){
+   for(File f:files){Bitmap b=BitmapFactory.decodeFile(f.getPath());if(b==null)throw new IOException("Unreadable image");
+    try{doc.page(b.getWidth(),b.getHeight(),(y,row)->b.getPixels(row,0,b.getWidth(),0,y,b.getWidth(),1));}finally{b.recycle();}
+   }
+   doc.finish();
+  }
+ }
  private static void zip(File d,OutputStream out)throws IOException{try(ZipOutputStream z=new ZipOutputStream(out)){for(File f:Archive.pages(d)){z.putNextEntry(new ZipEntry(f.getName()));try(InputStream in=new FileInputStream(f)){byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)z.write(buf,0,n);}z.closeEntry();}}}
  private void message(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
  @Override public void onBackPressed(){if(current!=null)home();else super.onBackPressed();}
