@@ -3,6 +3,9 @@ set -euo pipefail
 mkdir -p evidence
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r fixture/build/outputs/apk/debug/fixture-debug.apk
+# Fresh product state for each fixture prevents a previous archive from satisfying this run.
+adb shell pm clear com.studyvault.offline
+adb shell pm clear com.studyvault.fixture
 # Launch first to clear Android's stopped-package state; direct settings writes alone
 # are not enough on all Android builds.
 adb shell am start -W -n com.studyvault.offline/.MainActivity
