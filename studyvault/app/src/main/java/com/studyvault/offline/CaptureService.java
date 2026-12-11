@@ -109,7 +109,7 @@ public final class CaptureService extends AccessibilityService{
   else{
    if(s.prev.getWidth()!=next.getWidth()||s.prev.getHeight()!=next.getHeight())throw new IOException("Geometry changed");
    int shift=Overlap.find(sample(s.prev),sample(next),96,next.getHeight());
-   if(shift<0){main.post(()->finish(s,"Overlap uncertain. Saved portion retained; adjust crop or use manual scroll."));return;}
+   if(shift<0){main.post(()->finish(s,"Overlap uncertain. Saved portion retained; adjust crop and try again."));return;}
    if(shift==0){if(++s.unchanged>=2){main.post(()->finish(s,"No further movement detected. Review the end."));return;}}
    else{s.unchanged=0;Bitmap tail=Bitmap.createBitmap(next,0,next.getHeight()-shift,next.getWidth(),shift);try{Archive.save(s.dir,s.count,tail);s.count++;}finally{if(tail!=next)tail.recycle();}s.prev.recycle();s.prev=next;}
   }
