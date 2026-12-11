@@ -66,7 +66,7 @@ jobs:
           profile: pixel_2
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: cd studyvault && bash tests/emulator.sh && mv evidence evidence-pattern && CHAT_FIXTURE=true bash tests/emulator.sh && mv evidence evidence-chat
+          script: cd studyvault && bash tests/emulator.sh && mv evidence evidence-pattern && CHAT_FIXTURE=true bash tests/emulator.sh && mv evidence evidence-chat && adb shell wm size 1600x2560 && adb shell wm density 280 && sleep 3 && CHAT_FIXTURE=true bash tests/emulator.sh && mv evidence evidence-tablet
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -75,4 +75,5 @@ jobs:
             studyvault/evidence/
             studyvault/evidence-pattern/
             studyvault/evidence-chat/
+            studyvault/evidence-tablet/
           if-no-files-found: warn

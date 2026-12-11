@@ -17,3 +17,6 @@ One-screen archives are explicitly partial. Uncertain overlap gets a delayed rec
 
 ### Additional acceptance coverage
 Exact-row matching handles sparse low-contrast text without OCR, and rejects ambiguous repetitions. The emulator now runs both the original pixel pattern and a separate dark conversation-like fixture with text, images, whitespace and fixed app bars. This is a simulated conversation, not the official ChatGPT app. Both must reconstruct exactly before release consideration.
+
+### Capture usability and tablet checks
+Saved manual crop regions are keyed by application, orientation and display dimensions. Region selection supports four boundaries; settings offer reset and manual capture mode. Screenshot requests are serialized and stationary automatic scrolling tries alternate gesture lanes. Exact ambiguous row matches cannot fall through to approximate acceptance. Additional emulator coverage sets a 1600×2560, 280 dpi display and saves light/dark library screenshots. This simulates tablet dimensions; it is not a Xiaomi hardware test.

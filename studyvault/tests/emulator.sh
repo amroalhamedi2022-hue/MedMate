@@ -58,4 +58,10 @@ adb shell uiautomator dump /sdcard/library.xml >/dev/null
 adb pull /sdcard/library.xml evidence/library.xml
 grep -q "saved parts" evidence/library.xml
 adb shell cmd connectivity airplane-mode disable
+adb shell cmd uimode night yes
+sleep 2
+adb exec-out screencap -p > evidence/library-dark.png
+adb shell cmd uimode night no
+sleep 2
+adb exec-out screencap -p > evidence/library-light.png
 echo "PASS fixture capture, exact pixel continuity, offline library"

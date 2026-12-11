@@ -8,7 +8,7 @@ public final class Overlap {
  public static int find(int[] a,int[] b,int w,int h){
   if(w<2||h<64||a.length!=w*h||b.length!=a.length)return -1;
   if(Arrays.equals(a,b))return 0;
-  int exact=ExactRows.find(a,b,w,h);if(exact>=0)return exact;
+  int exact=ExactRows.find(a,b,w,h);if(exact>=0)return exact;if(exact==-2)return -1;
   int[] ca=new int[h],cb=new int[h];
   for(int y=0;y<h;y++)for(int x=1;x<w;x++){int p=y*w+x;ca[y]+=distance(a[p],a[p-1]);cb[y]+=distance(b[p],b[p-1]);}
   double best=Double.MAX_VALUE,second=Double.MAX_VALUE;int result=-1;

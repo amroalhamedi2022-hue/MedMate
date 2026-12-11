@@ -20,7 +20,7 @@ public final class CaptureService extends AccessibilityService{
  private final Runnable heartbeat=new Runnable(){public void run(){if(destroyed)return;refresh();main.postDelayed(this,1500);}};
  private static class Session{
   final String pkg; final int windowId,rotation; final Rect area;final File dir;final int delay;
-  volatile boolean closed,manual;Bitmap prev;int count,unchanged,retries,matchRetries;float step=.28f;int lastShift;
+  volatile boolean closed,manual;boolean capturePending;Bitmap prev;int count,unchanged,retries,matchRetries;float step=.28f;int lastShift;int gestureLane;
   Session(String p,int id,int rot,Rect a,File d,int wait){pkg=p;windowId=id;rotation=rot;area=a;dir=d;delay=wait;}
  }
  private int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
@@ -47,7 +47,7 @@ public final class CaptureService extends AccessibilityService{
    case MotionEvent.ACTION_MOVE:float dx=e.getRawX()-x,dy=e.getRawY()-y;if(Math.abs(dx)+Math.abs(dy)>dp(8))moved=true;if(moved&&bubble!=null){Rect r=wm.getCurrentWindowMetrics().getBounds();lp.x=Math.max(0,Math.min(r.width()-dp(52),sx+(int)dx));lp.y=Math.max(0,Math.min(r.height()-dp(52),sy+(int)dy));wm.updateViewLayout(bubble,lp);}return true;
    case MotionEvent.ACTION_UP:if(!moved){if(SystemClock.uptimeMillis()-down>=550){if(active!=null)finish(active,"Stopped by user. Review saved portion.");else selectArea();}else v.performClick();}else prefs.edit().putInt("bubbleX",lp.x).putInt("bubbleY",lp.y).apply();return true;
    case MotionEvent.ACTION_CANCEL:return true;default:return true;}}});
-  bubble.setOnClickListener(v->{Session s=active;if(s!=null){if(s.manual)capture(s);else finish(s,"Stopped by user. Review saved portion.");}else if(prefs.getBoolean("selectFirst",false))selectArea();else start();});
+  bubble.setOnClickListener(v->{Session s=active;if(s!=null){if(s.manual){if(!s.capturePending)capture(s);}else finish(s,"Stopped by user. Review saved portion.");}else if(prefs.getBoolean("selectFirst",false))selectArea();else start();});
   try{wm.addView(bubble,lp);android.util.Log.i("StudyVault","Floating button attached");}catch(RuntimeException e){android.util.Log.e("StudyVault","Cannot attach overlay",e);bubble=null;}
  }
  private void hide(){if(selector!=null){try{wm.removeView(selector);}catch(Exception ignored){}selector=null;}if(bubble!=null){try{wm.removeView(bubble);}catch(Exception ignored){}bubble=null;}}
@@ -59,10 +59,12 @@ public final class CaptureService extends AccessibilityService{
   }
   for(int i=0;i<node.getChildCount()&&budget[0]>0;i++){AccessibilityNodeInfo c=node.getChild(i);if(c!=null)try{findScroll(c,limit,best,budget);}finally{c.recycle();}}
  }
+ private String regionKey(String p,Rect screen){return "region:"+p+":"+rotation()+":"+screen.width()+"x"+screen.height();}
  private Rect area(AccessibilityNodeInfo n){
   WindowMetrics metrics=wm.getCurrentWindowMetrics();Rect screen=new Rect(metrics.getBounds());android.graphics.Insets bars=metrics.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
   screen.left+=bars.left;screen.top+=bars.top;screen.right-=bars.right;screen.bottom-=bars.bottom;
   Rect root=new Rect();n.getBoundsInScreen(root);if(!root.intersect(screen))return new Rect();
+  Rect remembered=Rect.unflattenFromString(prefs.getString(regionKey(pkg(n),metrics.getBounds()),""));if(remembered!=null&&root.contains(remembered)&&remembered.width()>=dp(120)&&remembered.height()>=dp(160))return remembered;
   Rect best=new Rect();if(prefs.getBoolean("autoCrop",true))findScroll(n,root,best,new int[]{500});
   if(!best.isEmpty())return best;
   root.top+=dp(prefs.getInt("top",56));root.bottom-=dp(prefs.getInt("bottom",72));return root;
@@ -75,22 +77,23 @@ public final class CaptureService extends AccessibilityService{
   if(bubble!=null)bubble.setVisibility(View.INVISIBLE);
   final Rect screen=wm.getCurrentWindowMetrics().getBounds();
   class AreaView extends View{
-   final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);final Rect crop=new Rect(initial);int drag;float last;int ox,oy;final Rect cancel=new Rect(),go=new Rect();
+   final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);final Rect crop=new Rect(initial);int drag;float last,lastX;int ox,oy;final Rect cancel=new Rect(),go=new Rect();
    AreaView(){super(CaptureService.this);setContentDescription("Adjust the top and bottom capture boundaries, then start");}
    @Override protected void onDraw(Canvas canvas){
     int[] loc=new int[2];getLocationOnScreen(loc);ox=loc[0];oy=loc[1];int t=crop.top-oy,b=crop.bottom-oy,l=crop.left-ox,r=crop.right-ox;
     paint.setColor(0xaa000000);canvas.drawRect(0,0,getWidth(),t,paint);canvas.drawRect(0,b,getWidth(),getHeight(),paint);canvas.drawRect(0,t,l,b,paint);canvas.drawRect(r,t,getWidth(),b,paint);
-    paint.setColor(0xff27cfad);paint.setStrokeWidth(dp(2));canvas.drawLine(l,t,r,t,paint);canvas.drawLine(l,b,r,b,paint);canvas.drawRoundRect(getWidth()/2f-dp(34),t-dp(10),getWidth()/2f+dp(34),t+dp(10),dp(10),dp(10),paint);canvas.drawRoundRect(getWidth()/2f-dp(34),b-dp(10),getWidth()/2f+dp(34),b+dp(10),dp(10),dp(10),paint);
+    paint.setColor(0xff27cfad);paint.setStrokeWidth(dp(2));canvas.drawLine(l,t,r,t,paint);canvas.drawLine(l,b,r,b,paint);canvas.drawLine(l,t,l,b,paint);canvas.drawLine(r,t,r,b,paint);canvas.drawRoundRect(getWidth()/2f-dp(34),t-dp(10),getWidth()/2f+dp(34),t+dp(10),dp(10),dp(10),paint);canvas.drawRoundRect(getWidth()/2f-dp(34),b-dp(10),getWidth()/2f+dp(34),b+dp(10),dp(10),dp(10),paint);
+    canvas.drawRoundRect(l-dp(10),(t+b)/2f-dp(28),l+dp(10),(t+b)/2f+dp(28),dp(10),dp(10),paint);canvas.drawRoundRect(r-dp(10),(t+b)/2f-dp(28),r+dp(10),(t+b)/2f+dp(28),dp(10),dp(10),paint);
     int yy=Math.max(dp(8),Math.min(getHeight()-dp(54),b+dp(16)));if(yy+dp(50)>getHeight()||yy<b)yy=Math.max(dp(8),t-dp(62));
     cancel.set(dp(12),yy,getWidth()/2-dp(6),yy+dp(46));go.set(getWidth()/2+dp(6),yy,getWidth()-dp(12),yy+dp(46));
     paint.setColor(0xff343a40);canvas.drawRoundRect(new RectF(cancel),dp(14),dp(14),paint);paint.setColor(0xff176d60);canvas.drawRoundRect(new RectF(go),dp(14),dp(14),paint);
     paint.setColor(Color.WHITE);paint.setTextSize(dp(15));paint.setTextAlign(Paint.Align.CENTER);canvas.drawText("Cancel",cancel.centerX(),cancel.centerY()+dp(5),paint);canvas.drawText("Start capture",go.centerX(),go.centerY()+dp(5),paint);
-    paint.setTextSize(dp(13));canvas.drawText("Drag the green handles to include only scrolling content",getWidth()/2f,Math.max(dp(18),t-dp(20)),paint);
+    paint.setTextSize(dp(13));canvas.drawText("Adjust the four edges to include only scrolling content",getWidth()/2f,Math.max(dp(18),t-dp(20)),paint);
    }
    @Override public boolean onTouchEvent(MotionEvent e){float y=e.getY();int xx=(int)e.getX(),yy=(int)y;switch(e.getActionMasked()){
-    case MotionEvent.ACTION_DOWN:last=y;drag=Math.abs(y-(crop.top-oy))<dp(38)?1:Math.abs(y-(crop.bottom-oy))<dp(38)?2:0;return true;
-    case MotionEvent.ACTION_MOVE:if(drag==1)crop.top=Math.max(oy,Math.min(crop.bottom-dp(160),crop.top+Math.round(y-last)));else if(drag==2)crop.bottom=Math.min(oy+getHeight(),Math.max(crop.top+dp(160),crop.bottom+Math.round(y-last)));last=y;invalidate();return true;
-    case MotionEvent.ACTION_UP:if(drag==0&&go.contains(xx,yy)){selectedArea=new Rect(crop);selectedPackage=source;closeSelector();main.postDelayed(()->start(),350);}else if(drag==0&&cancel.contains(xx,yy))closeSelector();performClick();return true;
+    case MotionEvent.ACTION_DOWN:last=y;lastX=e.getX();if(go.contains(xx,yy)||cancel.contains(xx,yy))drag=0;else drag=Math.abs(y-(crop.top-oy))<dp(32)?1:Math.abs(y-(crop.bottom-oy))<dp(32)?2:Math.abs(xx-(crop.left-ox))<dp(32)?3:Math.abs(xx-(crop.right-ox))<dp(32)?4:0;return true;
+    case MotionEvent.ACTION_MOVE:if(drag==1)crop.top=Math.max(oy,Math.min(crop.bottom-dp(160),crop.top+Math.round(y-last)));else if(drag==2)crop.bottom=Math.min(oy+getHeight(),Math.max(crop.top+dp(160),crop.bottom+Math.round(y-last)));else if(drag==3)crop.left=Math.max(ox,Math.min(crop.right-dp(120),crop.left+Math.round(e.getX()-lastX)));else if(drag==4)crop.right=Math.min(ox+getWidth(),Math.max(crop.left+dp(120),crop.right+Math.round(e.getX()-lastX)));last=y;lastX=e.getX();invalidate();return true;
+    case MotionEvent.ACTION_UP:if(drag==0&&go.contains(xx,yy)){selectedArea=new Rect(crop);selectedPackage=source;prefs.edit().putString(regionKey(source,screen),crop.flattenToString()).apply();closeSelector();main.postDelayed(()->start(),350);}else if(drag==0&&cancel.contains(xx,yy))closeSelector();performClick();return true;
     default:return true;}}
    @Override public boolean performClick(){super.performClick();return true;}
   }
@@ -104,13 +107,14 @@ public final class CaptureService extends AccessibilityService{
    String p=pkg(n);if(!allowed(p))return;
    Rect crop=selectedArea!=null&&p.equals(selectedPackage)?new Rect(selectedArea):area(n);selectedArea=null;selectedPackage=null;if(crop.width()<dp(120)||crop.height()<dp(160)){toast("Capture area too small. Adjust margins.");return;}
    File d=new File(Archive.root(this),"Capture-"+System.currentTimeMillis());if(!d.mkdir()){toast("Cannot create archive");return;}
-   Session s=new Session(p,n.getWindowId(),rotation(),crop,d,prefs.getInt("delay",1400));active=s;Archive.write(d,"status","In progress / incomplete");Archive.write(d,"source",p);Archive.write(d,"mode","Auto");Archive.write(d,"area",crop.flattenToString());
-   if(bubble!=null){bubble.setText("0");bubble.setContentDescription("Stop and save");}main.postDelayed(()->capture(s),350);
+   Session s=new Session(p,n.getWindowId(),rotation(),crop,d,prefs.getInt("delay",1400));active=s;Archive.write(d,"status","In progress / incomplete");Archive.write(d,"source",p);Archive.write(d,"mode","Auto");Archive.write(d,"area",crop.flattenToString());if(prefs.getBoolean("manualFirst",false)){s.manual=true;Archive.write(d,"mode","Manual continuation");}
+   if(bubble!=null){bubble.setText(s.manual?"+":"0");bubble.setContentDescription(s.manual?"Capture next screen; hold to finish":"Stop and save");}main.postDelayed(()->capture(s),350);
   }finally{n.recycle();}
  }
  private boolean valid(Session s){return active==s&&!s.closed&&!destroyed;}
  private void capture(Session s){
-  if(!valid(s))return;if(!target(s)){finish(s,"Window changed. Saved portion retained.");return;}
+  if(!valid(s)||s.capturePending)return;if(!target(s)){finish(s,"Window changed. Saved portion retained.");return;}
+  s.capturePending=true;
   if(bubble!=null)bubble.setVisibility(View.INVISIBLE);
   main.postDelayed(()->{
    if(!valid(s))return;if(!target(s)){finish(s,"Window changed.");return;}
@@ -122,10 +126,10 @@ public final class CaptureService extends AccessibilityService{
       Rect a=s.area;if(a.left<0||a.top<0||a.right>frame.getWidth()||a.bottom>frame.getHeight())throw new IOException("Screen geometry changed");
       crop=Bitmap.createBitmap(frame,a.left,a.top,a.width(),a.height());process(s,crop);
      }catch(Exception|OutOfMemoryError e){main.post(()->finish(s,"Capture stopped: "+e.getMessage()));}
-     finally{if(crop!=null&&crop!=s.prev&&crop!=frame&&!crop.isRecycled())crop.recycle();if(frame!=null&&frame!=s.prev&&!frame.isRecycled())frame.recycle();if(hw!=null)hw.recycle();buf.close();main.post(()->{if(valid(s)&&bubble!=null)bubble.setVisibility(View.VISIBLE);});}
+     finally{if(crop!=null&&crop!=s.prev&&crop!=frame&&!crop.isRecycled())crop.recycle();if(frame!=null&&frame!=s.prev&&!frame.isRecycled())frame.recycle();if(hw!=null)hw.recycle();buf.close();main.post(()->{s.capturePending=false;if(valid(s)&&bubble!=null)bubble.setVisibility(View.VISIBLE);});}
     }
     @Override public void onFailure(int code){main.post(()->{
-     if(!valid(s))return;
+     s.capturePending=false;if(!valid(s))return;
      if(code==ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT&&s.retries++<2){main.postDelayed(()->capture(s),750);return;}
      finish(s,"Screenshot unavailable ("+code+"). Protected screens are not captured.");
     });}
@@ -152,16 +156,16 @@ public final class CaptureService extends AccessibilityService{
    s.matchRetries=0;s.lastShift=shift;
    if(shift==0){
     if(s.manual){main.post(()->manual(s,"No new content detected. Scroll down a little, then tap."));return;}
-    if(++s.unchanged>=3){main.post(()->{if(s.count<=1)manual(s,"Only one screen captured. Scroll manually and tap, or hold to finish.");else finish(s,"No further movement detected. Review the end.");});return;}
+    s.gestureLane=Math.min(2,s.unchanged+1);if(++s.unchanged>=3){main.post(()->{if(s.count<=1)manual(s,"Only one screen captured. Scroll manually and tap, or hold to finish.");else finish(s,"No further movement detected. Review the end.");});return;}
    }
-   else{s.unchanged=0;Bitmap tail=Bitmap.createBitmap(next,0,next.getHeight()-shift,next.getWidth(),shift);try{Archive.save(s.dir,s.count,tail);s.count++;}finally{if(tail!=next)tail.recycle();}s.prev.recycle();s.prev=next;}
+   else{s.unchanged=0;s.gestureLane=0;Bitmap tail=Bitmap.createBitmap(next,0,next.getHeight()-shift,next.getWidth(),shift);try{Archive.save(s.dir,s.count,tail);s.count++;}finally{if(tail!=next)tail.recycle();}s.prev.recycle();s.prev=next;}
   }
   main.post(()->{if(valid(s)){if(bubble!=null){bubble.setText(s.manual?"+":String.valueOf(s.count));bubble.setContentDescription(s.manual?"Capture next screen; hold to finish":"Stop and save");}if(!s.manual)main.postDelayed(()->scroll(s),250);}});
  }
  private void scroll(Session s){move(s,false);}
  private void move(Session s,boolean reverse){
   if(!valid(s))return;if(!target(s)){finish(s,"Window changed.");return;}
-  Rect a=s.area;float x=a.left+a.width()*.56f,y=a.top+a.height()*(reverse?.30f:.77f);Path p=new Path();p.moveTo(x,y);p.lineTo(x,y+(reverse?1:-1)*a.height()*s.step);
+  Rect a=s.area;float lane=s.gestureLane==1?.32f:s.gestureLane==2?.72f:.56f;float x=a.left+a.width()*lane,y=a.top+a.height()*(reverse?.30f:.77f);Path p=new Path();p.moveTo(x,y);p.lineTo(x,y+(reverse?1:-1)*a.height()*s.step);
   if(bubble!=null)bubble.setVisibility(View.INVISIBLE);
   boolean ok=dispatchGesture(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(p,0,950)).build(),new GestureResultCallback(){
    @Override public void onCompleted(GestureDescription g){if(valid(s)){if(bubble!=null)bubble.setVisibility(View.VISIBLE);main.postDelayed(()->capture(s),s.delay);}}

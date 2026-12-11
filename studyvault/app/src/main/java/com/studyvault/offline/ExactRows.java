@@ -16,7 +16,7 @@ final class ExactRows {
     if(useful[y]){if(first<0)first=y;last=y;n++;if(n==1||bh[y]!=distinct){changes++;distinct=bh[y];}}
    }
    if(!ok||n<5||changes<4||last-first<12)continue;
-   if(found>=0)return -1;found=s;
+   if(found>=0)return -2;found=s;
   }
   if(found<0)return -1;
   for(int i=0;i<(h-found)*w;i++)if((a[found*w+i]&0xffffff)!=(b[i]&0xffffff))return -1;
