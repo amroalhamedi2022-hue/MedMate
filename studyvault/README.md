@@ -11,3 +11,6 @@ JDK 17, Gradle 8.9, Android SDK 35.
 From studyvault: `bash tests/run.sh`; `gradle :app:assembleDebug :app:lintDebug`.
 Check Android 13 Xiaomi Pad 5, portrait and landscape, ChatGPT, browser, messaging, PDF viewer, short/end-of-page and long captures, fixed headers, repeated content, app switching, screenshots blocked, low storage, rotation, memory and PDF export. No proprietary code copied.
 References: Android AccessibilityService API, garregusev/android-scroll-capture, PGSSoft/scrollscreenshot, LongShot product listing. 
+
+## 0.3.0 recovery and UI redesign
+One-screen archives are explicitly partial. Uncertain overlap gets a delayed recapture and a shorter reverse gesture before switching to manual continuation in the same archive; no guessed seams. Tap + after manually scrolling; hold to finish. Hold idle bubble to select top/bottom boundaries, or enable selection before every capture. Dark/light adaptive library with thumbnails, permission status, partial labels, and long-press actions. This change requires fresh emulator and actual ChatGPT testing; no guarantee of universal scroll behavior.

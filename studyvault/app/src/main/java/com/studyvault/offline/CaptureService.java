@@ -13,14 +13,14 @@ import java.util.concurrent.*;
 public final class CaptureService extends AccessibilityService{
  private final Handler main=new Handler(Looper.getMainLooper());
  private final ExecutorService worker=Executors.newSingleThreadExecutor();
- private WindowManager wm; private TextView bubble;private WindowManager.LayoutParams lp;
+ private WindowManager wm; private TextView bubble;private WindowManager.LayoutParams lp;private View selector;private Rect selectedArea;private String selectedPackage;
  private volatile Session active;private volatile boolean destroyed;
  private SharedPreferences prefs;
  private final Runnable refreshTask=this::refresh;
  private final Runnable heartbeat=new Runnable(){public void run(){if(destroyed)return;refresh();main.postDelayed(this,1500);}};
  private static class Session{
   final String pkg; final int windowId,rotation; final Rect area;final File dir;final int delay;
-  volatile boolean closed;Bitmap prev;int count,unchanged,retries;
+  volatile boolean closed,manual;Bitmap prev;int count,unchanged,retries,matchRetries;float step=.28f;int lastShift;
   Session(String p,int id,int rot,Rect a,File d,int wait){pkg=p;windowId=id;rotation=rot;area=a;dir=d;delay=wait;}
  }
  private int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
@@ -33,6 +33,7 @@ public final class CaptureService extends AccessibilityService{
  private int rotation(){return wm.getDefaultDisplay().getRotation();}
  private void refresh(){if(destroyed||wm==null)return;AccessibilityNodeInfo n=getRootInActiveWindow();String p;try{p=pkg(n);}finally{if(n!=null)n.recycle();}
   if(p==null)return;
+  if(selector!=null)return;
   if(active!=null&&!target(active))finish(active,"Interrupted: app/window or orientation changed. Review saved portion.");
   if(prefs.getBoolean("enabled",true)&&allowed(p)){if(bubble==null)show();}else{if(active!=null)finish(active,"Capture disabled. Saved portion retained.");hide();}
  }
@@ -41,15 +42,15 @@ public final class CaptureService extends AccessibilityService{
   GradientDrawable bg=new GradientDrawable();bg.setColor(0xff176d60);bg.setCornerRadius(dp(26));bubble.setBackground(bg);bubble.setElevation(dp(6));
   lp=new WindowManager.LayoutParams(dp(52),dp(52),WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,PixelFormat.TRANSLUCENT);
   lp.gravity=Gravity.TOP|Gravity.LEFT;Rect r=wm.getCurrentWindowMetrics().getBounds();lp.x=Math.max(0,Math.min(r.width()-dp(52),prefs.getInt("bubbleX",r.width()-dp(60))));lp.y=Math.max(0,Math.min(r.height()-dp(52),prefs.getInt("bubbleY",dp(200))));
-  bubble.setOnTouchListener(new View.OnTouchListener(){float x,y;int sx,sy;boolean moved;public boolean onTouch(View v,MotionEvent e){switch(e.getActionMasked()){
-   case MotionEvent.ACTION_DOWN:x=e.getRawX();y=e.getRawY();sx=lp.x;sy=lp.y;moved=false;return true;
+  bubble.setOnTouchListener(new View.OnTouchListener(){float x,y;int sx,sy;boolean moved;long down;public boolean onTouch(View v,MotionEvent e){switch(e.getActionMasked()){
+   case MotionEvent.ACTION_DOWN:down=SystemClock.uptimeMillis();x=e.getRawX();y=e.getRawY();sx=lp.x;sy=lp.y;moved=false;return true;
    case MotionEvent.ACTION_MOVE:float dx=e.getRawX()-x,dy=e.getRawY()-y;if(Math.abs(dx)+Math.abs(dy)>dp(8))moved=true;if(moved&&bubble!=null){Rect r=wm.getCurrentWindowMetrics().getBounds();lp.x=Math.max(0,Math.min(r.width()-dp(52),sx+(int)dx));lp.y=Math.max(0,Math.min(r.height()-dp(52),sy+(int)dy));wm.updateViewLayout(bubble,lp);}return true;
-   case MotionEvent.ACTION_UP:if(!moved)v.performClick();else prefs.edit().putInt("bubbleX",lp.x).putInt("bubbleY",lp.y).apply();return true;
+   case MotionEvent.ACTION_UP:if(!moved){if(SystemClock.uptimeMillis()-down>=550){if(active!=null)finish(active,"Stopped by user. Review saved portion.");else selectArea();}else v.performClick();}else prefs.edit().putInt("bubbleX",lp.x).putInt("bubbleY",lp.y).apply();return true;
    case MotionEvent.ACTION_CANCEL:return true;default:return true;}}});
-  bubble.setOnClickListener(v->{if(active!=null)finish(active,"Stopped by user. Review saved portion.");else start();});
+  bubble.setOnClickListener(v->{Session s=active;if(s!=null){if(s.manual)capture(s);else finish(s,"Stopped by user. Review saved portion.");}else if(prefs.getBoolean("selectFirst",false))selectArea();else start();});
   try{wm.addView(bubble,lp);android.util.Log.i("StudyVault","Floating button attached");}catch(RuntimeException e){android.util.Log.e("StudyVault","Cannot attach overlay",e);bubble=null;}
  }
- private void hide(){if(bubble!=null){try{wm.removeView(bubble);}catch(Exception ignored){}bubble=null;}}
+ private void hide(){if(selector!=null){try{wm.removeView(selector);}catch(Exception ignored){}selector=null;}if(bubble!=null){try{wm.removeView(bubble);}catch(Exception ignored){}bubble=null;}}
  // Inspect geometry only. Never read or store accessibility text. Bound the traversal.
  private static void findScroll(AccessibilityNodeInfo node,Rect limit,Rect best,int[] budget){
   if(node==null||budget[0]--<=0)return;
@@ -66,14 +67,45 @@ public final class CaptureService extends AccessibilityService{
   if(!best.isEmpty())return best;
   root.top+=dp(prefs.getInt("top",56));root.bottom-=dp(prefs.getInt("bottom",72));return root;
  }
+ // A transparent selection overlay lets the user exclude fixed app bars without guessing dp values.
+ private void selectArea(){
+  if(selector!=null||active!=null)return;AccessibilityNodeInfo root=getRootInActiveWindow();if(root==null)return;
+  final String source;final Rect initial;try{source=pkg(root);if(!allowed(source))return;initial=area(root);}finally{root.recycle();}
+  if(initial.isEmpty())return;
+  if(bubble!=null)bubble.setVisibility(View.INVISIBLE);
+  final Rect screen=wm.getCurrentWindowMetrics().getBounds();
+  class AreaView extends View{
+   final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);final Rect crop=new Rect(initial);int drag;float last;int ox,oy;final Rect cancel=new Rect(),go=new Rect();
+   AreaView(){super(CaptureService.this);setContentDescription("Adjust the top and bottom capture boundaries, then start");}
+   @Override protected void onDraw(Canvas canvas){
+    int[] loc=new int[2];getLocationOnScreen(loc);ox=loc[0];oy=loc[1];int t=crop.top-oy,b=crop.bottom-oy,l=crop.left-ox,r=crop.right-ox;
+    paint.setColor(0xaa000000);canvas.drawRect(0,0,getWidth(),t,paint);canvas.drawRect(0,b,getWidth(),getHeight(),paint);canvas.drawRect(0,t,l,b,paint);canvas.drawRect(r,t,getWidth(),b,paint);
+    paint.setColor(0xff27cfad);paint.setStrokeWidth(dp(2));canvas.drawLine(l,t,r,t,paint);canvas.drawLine(l,b,r,b,paint);canvas.drawRoundRect(getWidth()/2f-dp(34),t-dp(10),getWidth()/2f+dp(34),t+dp(10),dp(10),dp(10),paint);canvas.drawRoundRect(getWidth()/2f-dp(34),b-dp(10),getWidth()/2f+dp(34),b+dp(10),dp(10),dp(10),paint);
+    int yy=Math.max(dp(8),Math.min(getHeight()-dp(54),b+dp(16)));if(yy+dp(50)>getHeight()||yy<b)yy=Math.max(dp(8),t-dp(62));
+    cancel.set(dp(12),yy,getWidth()/2-dp(6),yy+dp(46));go.set(getWidth()/2+dp(6),yy,getWidth()-dp(12),yy+dp(46));
+    paint.setColor(0xff343a40);canvas.drawRoundRect(new RectF(cancel),dp(14),dp(14),paint);paint.setColor(0xff176d60);canvas.drawRoundRect(new RectF(go),dp(14),dp(14),paint);
+    paint.setColor(Color.WHITE);paint.setTextSize(dp(15));paint.setTextAlign(Paint.Align.CENTER);canvas.drawText("Cancel",cancel.centerX(),cancel.centerY()+dp(5),paint);canvas.drawText("Start capture",go.centerX(),go.centerY()+dp(5),paint);
+    paint.setTextSize(dp(13));canvas.drawText("Drag the green handles to include only scrolling content",getWidth()/2f,Math.max(dp(18),t-dp(20)),paint);
+   }
+   @Override public boolean onTouchEvent(MotionEvent e){float y=e.getY();int xx=(int)e.getX(),yy=(int)y;switch(e.getActionMasked()){
+    case MotionEvent.ACTION_DOWN:last=y;drag=Math.abs(y-(crop.top-oy))<dp(38)?1:Math.abs(y-(crop.bottom-oy))<dp(38)?2:0;return true;
+    case MotionEvent.ACTION_MOVE:if(drag==1)crop.top=Math.max(oy,Math.min(crop.bottom-dp(160),crop.top+Math.round(y-last)));else if(drag==2)crop.bottom=Math.min(oy+getHeight(),Math.max(crop.top+dp(160),crop.bottom+Math.round(y-last)));last=y;invalidate();return true;
+    case MotionEvent.ACTION_UP:if(drag==0&&go.contains(xx,yy)){selectedArea=new Rect(crop);selectedPackage=source;closeSelector();main.postDelayed(()->start(),350);}else if(drag==0&&cancel.contains(xx,yy))closeSelector();performClick();return true;
+    default:return true;}}
+   @Override public boolean performClick(){super.performClick();return true;}
+  }
+  selector=new AreaView();WindowManager.LayoutParams slp=new WindowManager.LayoutParams(-1,-1,WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,PixelFormat.TRANSLUCENT);slp.gravity=Gravity.TOP|Gravity.LEFT;
+  try{wm.addView(selector,slp);}catch(RuntimeException e){selector=null;if(bubble!=null)bubble.setVisibility(View.VISIBLE);toast("Cannot open region selector");}
+ }
+ private void closeSelector(){if(selector!=null){try{wm.removeView(selector);}catch(Exception ignored){}selector=null;}if(bubble!=null)bubble.setVisibility(View.VISIBLE);}
  private void start(){
   if(active!=null||destroyed)return;AccessibilityNodeInfo n=getRootInActiveWindow();if(n==null)return;
   try{
    String p=pkg(n);if(!allowed(p))return;
-   Rect crop=area(n);if(crop.width()<dp(120)||crop.height()<dp(160)){toast("Capture area too small. Adjust margins.");return;}
+   Rect crop=selectedArea!=null&&p.equals(selectedPackage)?new Rect(selectedArea):area(n);selectedArea=null;selectedPackage=null;if(crop.width()<dp(120)||crop.height()<dp(160)){toast("Capture area too small. Adjust margins.");return;}
    File d=new File(Archive.root(this),"Capture-"+System.currentTimeMillis());if(!d.mkdir()){toast("Cannot create archive");return;}
-   Session s=new Session(p,n.getWindowId(),rotation(),crop,d,prefs.getInt("delay",1400));active=s;Archive.write(d,"status","In progress / incomplete");Archive.write(d,"source",p);Archive.write(d,"area",crop.flattenToString());
-   if(bubble!=null){bubble.setText("■");bubble.setContentDescription("Stop and save");}main.postDelayed(()->capture(s),350);
+   Session s=new Session(p,n.getWindowId(),rotation(),crop,d,prefs.getInt("delay",1400));active=s;Archive.write(d,"status","In progress / incomplete");Archive.write(d,"source",p);Archive.write(d,"mode","Auto");Archive.write(d,"area",crop.flattenToString());
+   if(bubble!=null){bubble.setText("0");bubble.setContentDescription("Stop and save");}main.postDelayed(()->capture(s),350);
   }finally{n.recycle();}
  }
  private boolean valid(Session s){return active==s&&!s.closed&&!destroyed;}
@@ -112,24 +144,37 @@ public final class CaptureService extends AccessibilityService{
    if(s.prev.getWidth()!=next.getWidth()||s.prev.getHeight()!=next.getHeight())throw new IOException("Geometry changed");
    int shift=Overlap.find(sample(s.prev),sample(next),96,next.getHeight());
    if(shift>=0&&!PixelVerify.matches(s.prev,next,shift))shift=-1;
-   if(shift<0){main.post(()->finish(s,"Overlap uncertain. Saved portion retained; adjust crop and try again."));return;}
-   if(shift==0){if(++s.unchanged>=2){main.post(()->finish(s,"No further movement detected. Review the end."));return;}}
+   if(shift<0){
+    if(s.matchRetries++==0){main.post(()->{if(valid(s))main.postDelayed(()->capture(s),Math.max(900,s.delay));});return;}
+    if(!s.manual&&s.matchRetries==2){s.step=Math.max(.12f,s.step*.55f);main.post(()->{if(valid(s))move(s,true);});return;}
+    main.post(()->manual(s,"Could not align the screens. Scroll back until the last saved content overlaps, then tap the floating button. Hold to finish."));return;
+   }
+   s.matchRetries=0;s.lastShift=shift;
+   if(shift==0){
+    if(s.manual){main.post(()->manual(s,"No new content detected. Scroll down a little, then tap."));return;}
+    if(++s.unchanged>=3){main.post(()->{if(s.count<=1)manual(s,"Only one screen captured. Scroll manually and tap, or hold to finish.");else finish(s,"No further movement detected. Review the end.");});return;}
+   }
    else{s.unchanged=0;Bitmap tail=Bitmap.createBitmap(next,0,next.getHeight()-shift,next.getWidth(),shift);try{Archive.save(s.dir,s.count,tail);s.count++;}finally{if(tail!=next)tail.recycle();}s.prev.recycle();s.prev=next;}
   }
-  main.post(()->{if(valid(s))main.postDelayed(()->scroll(s),250);});
+  main.post(()->{if(valid(s)){if(bubble!=null){bubble.setText(s.manual?"+":String.valueOf(s.count));bubble.setContentDescription(s.manual?"Capture next screen; hold to finish":"Stop and save");}if(!s.manual)main.postDelayed(()->scroll(s),250);}});
  }
- private void scroll(Session s){
+ private void scroll(Session s){move(s,false);}
+ private void move(Session s,boolean reverse){
   if(!valid(s))return;if(!target(s)){finish(s,"Window changed.");return;}
-  Rect a=s.area;float x=a.exactCenterX(),y=a.top+a.height()*.77f;Path p=new Path();p.moveTo(x,y);p.lineTo(x,y-a.height()*.36f);
+  Rect a=s.area;float x=a.left+a.width()*.56f,y=a.top+a.height()*(reverse?.30f:.77f);Path p=new Path();p.moveTo(x,y);p.lineTo(x,y+(reverse?1:-1)*a.height()*s.step);
   if(bubble!=null)bubble.setVisibility(View.INVISIBLE);
-  boolean ok=dispatchGesture(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(p,0,760)).build(),new GestureResultCallback(){
+  boolean ok=dispatchGesture(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(p,0,950)).build(),new GestureResultCallback(){
    @Override public void onCompleted(GestureDescription g){if(valid(s)){if(bubble!=null)bubble.setVisibility(View.VISIBLE);main.postDelayed(()->capture(s),s.delay);}}
-   @Override public void onCancelled(GestureDescription g){finish(s,"Scroll cancelled. Saved portion retained.");}
-  },main);if(!ok)finish(s,"Scroll unavailable.");
+   @Override public void onCancelled(GestureDescription g){manual(s,"Automatic scrolling interrupted. Scroll manually and tap + to continue.");}
+  },main);if(!ok)manual(s,"Automatic scrolling unavailable. Scroll manually and tap + to continue.");
+ }
+ private void manual(Session s,String reason){
+  if(!valid(s))return;s.manual=true;s.matchRetries=0;Archive.write(s.dir,"mode","Manual continuation");Archive.write(s.dir,"status","Partial: manual continuation required");
+  if(bubble!=null){bubble.setVisibility(View.VISIBLE);bubble.setText("+");bubble.setContentDescription("Capture next screen; hold to finish");}toast(reason);
  }
  private void finish(Session s,String reason){
   if(active!=s)return;s.closed=true;active=null;if(bubble!=null){bubble.setVisibility(View.VISIBLE);bubble.setText("↓");bubble.setContentDescription("Start capture");}
-  worker.execute(()->{if(s.prev!=null){s.prev.recycle();s.prev=null;}Archive.write(s.dir,"status",reason);main.post(()->toast(reason));});
+  worker.execute(()->{if(s.prev!=null){s.prev.recycle();s.prev=null;}Archive.write(s.dir,"status",s.count<=1?"Partial: only one screen. "+reason:reason);main.post(()->toast(s.count<=1?"Only one screen saved. Capture incomplete.":reason));});
  }
  private void toast(String s){if(!destroyed)Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
  @Override public void onInterrupt(){if(active!=null)finish(active,"Interrupted. Saved portion retained.");hide();}
