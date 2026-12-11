@@ -1,0 +1,27 @@
+name: StudyVault validation
+on:
+  push:
+    branches: [feature/studyvault-universal-capture]
+  workflow_dispatch:
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: studyvault
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: bash tests/run.sh
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - run: gradle --no-daemon :app:assembleDebug :app:assembleRelease :app:lintDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StudyVault-validation-builds
+          path: studyvault/app/build/outputs/apk/**/*.apk
