@@ -1,16 +1,36 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p evidence
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb install -r fixture/build/outputs/apk/debug/fixture-debug.apk
-# Fresh product state for each fixture prevents a previous archive from satisfying this run.
-adb shell pm clear com.studyvault.offline
-adb shell pm clear com.studyvault.fixture
+# Install only once per fresh emulator. Reinstallation/pm clear can asynchronously revoke
+# an accessibility service while a subsequent test is already running.
+if ! adb shell pm path com.studyvault.offline | grep -q package:; then
+ adb install app/build/outputs/apk/debug/app-debug.apk
+ adb install fixture/build/outputs/apk/debug/fixture-debug.apk
+fi
+# Isolate only capture files on this disposable test device, not app permissions.
+adb shell run-as com.studyvault.offline rm -rf files/captures
 # Launch first to clear Android's stopped-package state; direct settings writes alone
 # are not enough on all Android builds.
 adb shell am start -W -n com.studyvault.offline/.MainActivity
-adb shell settings put secure enabled_accessibility_services com.studyvault.offline/com.studyvault.offline.CaptureService
+service=com.studyvault.offline/com.studyvault.offline.CaptureService
+adb shell settings put secure enabled_accessibility_services "$service"
 adb shell settings put secure accessibility_enabled 1
+# Wait for a bound service, not merely a successful settings write.
+bound=false
+for i in $(seq 1 45); do
+ adb shell dumpsys accessibility > evidence/accessibility-start.txt
+ if grep -E 'Bound services:.*(studyvault|CaptureService)' evidence/accessibility-start.txt >/dev/null; then bound=true;break;fi
+ if [ "$((i%5))" -eq 0 ]; then
+  adb shell settings put secure enabled_accessibility_services "$service"
+  adb shell settings put secure accessibility_enabled 1
+ fi
+ sleep 1
+done
+if [ "$bound" != true ]; then
+ # Some Android dumps print service details on following lines.
+ adb shell dumpsys accessibility > evidence/accessibility-start.txt
+ grep -q 'CaptureService' evidence/accessibility-start.txt || { cat evidence/accessibility-start.txt; exit 1; }
+fi
 adb shell am force-stop com.studyvault.fixture
 adb shell run-as com.studyvault.fixture rm -f files/reference.png || true
 adb shell am start -W -n com.studyvault.fixture/.FixtureActivity --ez chat "${CHAT_FIXTURE:-false}"
@@ -24,14 +44,15 @@ python3 -c 'from PIL import Image; im=Image.open("evidence/reference.png"); im.l
 adb shell uiautomator dump /sdcard/window.xml >/dev/null || true
 adb pull /sdcard/window.xml evidence/window.xml || true
 # Wait for actual service attachment and overlay, not a fixed sleep.
-for i in $(seq 1 30); do
+coords=""
+for i in $(seq 1 45); do
  adb exec-out screencap -p > evidence/before.png
  if coords=$(python3 tests/check_capture.py bubble evidence/before.png 2>/dev/null); then break; fi
  sleep 1
 done
 adb shell dumpsys accessibility > evidence/accessibility-before.txt
 adb logcat -d -s StudyVault:I AndroidRuntime:E > evidence/service-before.txt
-test -n "$coords" || { echo "Floating button not found after 30s"; cat evidence/service-before.txt; grep -i 'studyvault' evidence/accessibility-before.txt || true; exit 1; }
+test -n "$coords" || { echo "Floating button not found after 45 attempts"; cat evidence/service-before.txt; grep -i 'studyvault' evidence/accessibility-before.txt || true; exit 1; }
 read -r X Y <<< "$coords"
 # Independently confirm fixture is rendered and scrollable before testing the product.
 adb shell uiautomator dump /sdcard/window.xml >/dev/null

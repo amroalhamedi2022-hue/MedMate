@@ -23,3 +23,6 @@ Saved manual crop regions are keyed by application, orientation and display dime
 
 ## 0.4 recovery and speed iteration
 Default delay 550 ms, controlled 560 ms gesture, adaptive scroll distance. Focused application window excludes our overlay. A conservative center alignment tolerates edge scrollbars. If alignment still fails after retries, full original screens are retained and auto capture proceeds with a warning that overlap or gaps may remain. This is not equivalent to verified stitching. Exact fixture tests remain mandatory. No live ChatGPT device verification yet.
+
+### Regression follow-up
+A prior emulator run passed exact reconstruction for a pattern, a dark conversation-like fixture and a 1600×2560 tablet simulation. A later run failed before capture: diagnostics showed no enabled or bound accessibility service after clearing application data. The harness now preserves service state between scenarios, clears only test capture files, and checks service binding. Automatic gestures are more conservative to reduce overshoot; unverified raw-screen fallback remains clearly labelled and is not equivalent to an exact stitch. Actual ChatGPT and Xiaomi-device validation are still outstanding.

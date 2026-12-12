@@ -20,7 +20,7 @@ public final class CaptureService extends AccessibilityService{
  private final Runnable heartbeat=new Runnable(){public void run(){if(destroyed)return;refresh();main.postDelayed(this,1500);}};
  private static class Session{
   final String pkg; final int windowId,rotation; final Rect area;final File dir;final int delay;
-  volatile boolean closed,manual;boolean capturePending;Bitmap prev;int count,unchanged,retries,matchRetries;float step=.42f;int lastShift;int gestureLane;int rawCount;
+  volatile boolean closed,manual;boolean capturePending;Bitmap prev;int count,unchanged,retries,matchRetries;float step=.30f;int lastShift;int gestureLane;int rawCount;
   Session(String p,int id,int rot,Rect a,File d,int wait){pkg=p;windowId=id;rotation=rot;area=a;dir=d;delay=wait;}
  }
  private int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
@@ -158,6 +158,7 @@ public final class CaptureService extends AccessibilityService{
    int shift=Overlap.find(sample(s.prev),sample(next),96,next.getHeight());
    if(shift>=0&&!PixelVerify.matches(s.prev,next,shift))shift=-1;
    if(shift<0)shift=RobustMatch.find(s.prev,next);
+   android.util.Log.i("StudyVault","Overlap result: "+shift+"; saved strips: "+s.count+"; retry: "+s.matchRetries);
    if(shift<0){
     if(s.matchRetries++==0){main.post(()->{if(valid(s))main.postDelayed(()->capture(s),Math.max(400,s.delay));});return;}
     if(!s.manual&&s.matchRetries==2){s.step=Math.max(.22f,s.step*.65f);main.post(()->{if(valid(s))move(s,true);});return;}
@@ -173,7 +174,7 @@ public final class CaptureService extends AccessibilityService{
     if(s.manual){main.post(()->manual(s,"No new content detected. Scroll down a little, then tap."));return;}
     s.gestureLane=Math.min(2,s.unchanged+1);if(++s.unchanged>=3){main.post(()->{if(s.count<=1)manual(s,"No movement detected. Scroll down and tap +, or hold to finish.");else finish(s,s.rawCount>0?"Review required: unmerged screens retained; overlap or gaps may remain.":"No further movement detected. Review the end.");});return;}
    }
-   else{s.unchanged=0;s.gestureLane=0;s.step=Math.min(.48f,s.step+.035f);Bitmap tail=Bitmap.createBitmap(next,0,next.getHeight()-shift,next.getWidth(),shift);try{Archive.save(s.dir,s.count,tail);s.count++;}finally{if(tail!=next)tail.recycle();}s.prev.recycle();s.prev=next;}
+   else{s.unchanged=0;s.gestureLane=0;s.step=Math.min(.38f,s.step+.02f);Bitmap tail=Bitmap.createBitmap(next,0,next.getHeight()-shift,next.getWidth(),shift);try{Archive.save(s.dir,s.count,tail);s.count++;}finally{if(tail!=next)tail.recycle();}s.prev.recycle();s.prev=next;}
   }
   main.post(()->{if(valid(s)){updateBubble(s);if(!s.manual)main.postDelayed(()->scroll(s),40);}});
  }
@@ -183,7 +184,7 @@ public final class CaptureService extends AccessibilityService{
   if(!valid(s))return;if(!target(s)){finish(s,"Window changed.");return;}
   Rect a=s.area;float lane=s.gestureLane==1?.32f:s.gestureLane==2?.72f:.56f;float x=a.left+a.width()*lane,y=a.top+a.height()*(reverse?.30f:.77f);Path p=new Path();p.moveTo(x,y);p.lineTo(x,y+(reverse?1:-1)*a.height()*s.step);
   if(bubble!=null)bubble.setVisibility(View.INVISIBLE);
-  boolean ok=dispatchGesture(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(p,0,560)).build(),new GestureResultCallback(){
+  boolean ok=dispatchGesture(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(p,0,800)).build(),new GestureResultCallback(){
    @Override public void onCompleted(GestureDescription g){if(valid(s)){if(bubble!=null)bubble.setVisibility(View.VISIBLE);main.postDelayed(()->capture(s),s.delay);}}
    @Override public void onCancelled(GestureDescription g){manual(s,"Automatic scrolling interrupted. Scroll manually and tap + to continue.");}
   },main);if(!ok)manual(s,"Automatic scrolling unavailable. Scroll manually and tap + to continue.");
