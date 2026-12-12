@@ -81,6 +81,28 @@ adb exec-out screencap -p > evidence/offline-library.png
 adb shell uiautomator dump /sdcard/library.xml >/dev/null
 adb pull /sdcard/library.xml evidence/library.xml
 grep -q "saved parts" evidence/library.xml
+# Open the actual captured archive while offline, not just its library card.
+read -r RX RY < <(python3 -c 'import re,xml.etree.ElementTree as E; n=next(n for n in E.parse("evidence/library.xml").getroot().iter("node") if "saved parts" in n.get("content-desc","")); x,y,r,b=map(int,re.findall(r"\d+",n.get("bounds"))); print((x+r)//2,(y+b)//2)')
+adb shell input tap "$RX" "$RY"
+sleep 2
+adb shell uiautomator dump /sdcard/reader.xml >/dev/null
+adb pull /sdcard/reader.xml evidence/reader.xml
+grep -q "Continuous offline lesson" evidence/reader.xml
+adb exec-out screencap -p > evidence/reader-top.png
+read -r VX VTOP VBOTTOM < <(python3 -c 'import re,xml.etree.ElementTree as E; n=next(n for n in E.parse("evidence/reader.xml").getroot().iter("node") if "Continuous offline lesson" in n.get("content-desc","")); x,y,r,b=map(int,re.findall(r"\d+",n.get("bounds"))); print((x+r)//2,y+(b-y)//4,y+3*(b-y)//4)')
+adb shell input swipe "$VX" "$VBOTTOM" "$VX" "$VTOP" 650
+sleep 2
+adb exec-out screencap -p > evidence/reader-scrolled.png
+adb shell input keyevent 4
+sleep 1
+adb shell run-as com.studyvault.offline cat "files/captures/$dir/reading.txt" > evidence/reading-position.txt
+python3 -c 'p=float(open("evidence/reading-position.txt").read()); assert 0<p<=1,p; print("PASS offline reader scroll and position saved",p)'
+adb shell input tap "$RX" "$RY"
+sleep 2
+adb exec-out screencap -p > evidence/reader-reopened.png
+adb shell input keyevent 4
+sleep 1
+echo "PASS offline reader opened, scrolled, and reopened"
 adb shell cmd connectivity airplane-mode disable
 adb shell cmd uimode night yes
 sleep 2
