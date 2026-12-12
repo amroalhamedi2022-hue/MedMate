@@ -26,3 +26,6 @@ Default delay 550 ms, controlled 560 ms gesture, adaptive scroll distance. Focus
 
 ### Regression follow-up
 A prior emulator run passed exact reconstruction for a pattern, a dark conversation-like fixture and a 1600×2560 tablet simulation. A later run failed before capture: diagnostics showed no enabled or bound accessibility service after clearing application data. The harness now preserves service state between scenarios, clears only test capture files, and checks service binding. Automatic gestures are more conservative to reduce overshoot; unverified raw-screen fallback remains clearly labelled and is not equivalent to an exact stitch. Actual ChatGPT and Xiaomi-device validation are still outstanding.
+
+### Continuous lesson reader
+The reader now uses a single scrollable document coordinate space with pinch/double-tap zoom, asynchronous strip decoding, a bounded bitmap cache and saved reading position. Archive cards are denser and show source app and storage size. Reader gestures and position restoration still require device verification.
