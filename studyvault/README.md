@@ -20,3 +20,6 @@ Exact-row matching handles sparse low-contrast text without OCR, and rejects amb
 
 ### Capture usability and tablet checks
 Saved manual crop regions are keyed by application, orientation and display dimensions. Region selection supports four boundaries; settings offer reset and manual capture mode. Screenshot requests are serialized and stationary automatic scrolling tries alternate gesture lanes. Exact ambiguous row matches cannot fall through to approximate acceptance. Additional emulator coverage sets a 1600×2560, 280 dpi display and saves light/dark library screenshots. This simulates tablet dimensions; it is not a Xiaomi hardware test.
+
+## 0.4 recovery and speed iteration
+Default delay 550 ms, controlled 560 ms gesture, adaptive scroll distance. Focused application window excludes our overlay. A conservative center alignment tolerates edge scrollbars. If alignment still fails after retries, full original screens are retained and auto capture proceeds with a warning that overlap or gaps may remain. This is not equivalent to verified stitching. Exact fixture tests remain mandatory. No live ChatGPT device verification yet.
